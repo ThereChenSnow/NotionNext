@@ -345,3 +345,16 @@ img {
     max-width: 100%;
   }
 }
+
+/* 平板横屏：封面装饰层比视口宽，导致整页可横向滚动、左侧被裁 */
+@media (max-width: 1279px) {
+  html,
+  body {
+    overflow-x: clip !important;
+  }
+  #post-cover-wrapper,
+  .coverdiv {
+    max-width: 100% !important;
+    overflow: hidden !important;
+  }
+}
