@@ -20,6 +20,22 @@ export const onRequestGet = async ({ request, env }: PagesContext) => {
     return new Response('NOTION_TOKEN missing', { status: 500 })
   }
 
+  // 诊断：确认边缘运行时是否把 Authorization 头透传给子请求
+  if (url.searchParams.get('echo')) {
+    try {
+      const r = await fetch('https://httpbin.org/headers', {
+        headers: { Authorization: 'Bearer ' + token }
+      })
+      const text = await r.text()
+      return new Response(
+        'status=' + r.status + ' tokenLen=' + token.length + '\n' + text.slice(0, 400),
+        { headers: { 'content-type': 'text/plain; charset=utf-8' } }
+      )
+    } catch (error: any) {
+      return new Response('echo failed: ' + error.message, { status: 500 })
+    }
+  }
+
   const res = await fetch('https://api.notion.com/v1/blocks/' + id, {
     headers: {
       Authorization: 'Bearer ' + token,
