@@ -15,7 +15,7 @@ export const onRequestGet = async ({ request, env }: PagesContext) => {
     return new Response('bad block id', { status: 400 })
   }
 
-  const token = env.NOTION_TOKEN
+  const token = (env.NOTION_TOKEN || env.NOTION_TOKEN_SECRET || '').trim()
   if (!token) {
     return new Response('NOTION_TOKEN missing', { status: 500 })
   }
@@ -28,7 +28,15 @@ export const onRequestGet = async ({ request, env }: PagesContext) => {
   })
 
   if (!res.ok) {
-    return new Response('notion api error: ' + res.status, { status: 502 })
+    const shape = token.startsWith('secret_')
+      ? 'secret'
+      : token.startsWith('ntn_')
+        ? 'ntn'
+        : 'other'
+    return new Response(
+      'notion api error: ' + res.status + ' (tokenLen=' + token.length + ', prefix=' + shape + ')',
+      { status: 502 }
+    )
   }
 
   const data: any = await res.json()
