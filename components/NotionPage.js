@@ -182,12 +182,18 @@ const NotionPage = ({ post, className }) => {
     if (!Object.keys(blockIdByUrl).length) return
 
     const rewrite = () => {
+      const pageId = String(post?.id || '').replace(/-/g, '')
       root.querySelectorAll('a[href], iframe[src], video[src], audio[src], source[src]').forEach(el => {
         const attr = el.hasAttribute('href') ? 'href' : 'src'
         const raw = el.getAttribute(attr)
         if (!raw) return
         const id = blockIdByUrl[raw.split('#')[0]]
-        if (id) el.setAttribute(attr, '/f?id=' + id.replace(/-/g, ''))
+        if (id) {
+          el.setAttribute(
+            attr,
+            '/f?id=' + id.replace(/-/g, '') + (pageId ? '&p=' + pageId : '')
+          )
+        }
       })
     }
     rewrite()
