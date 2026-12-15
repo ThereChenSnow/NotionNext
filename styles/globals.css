@@ -358,3 +358,10 @@ img {
     overflow: hidden !important;
   }
 }
+
+/* 1140~1279px（平板横屏 / 小笔记本）右侧信息卡会把正文挤出视口，先隐藏 */
+@media (min-width: 1140px) and (max-width: 1279px) {
+  #sideRight {
+    display: none !important;
+  }
+}
