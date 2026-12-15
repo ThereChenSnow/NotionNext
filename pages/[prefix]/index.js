@@ -61,6 +61,7 @@ Slug.propTypes = {
 export async function getStaticPaths() {
   return getStaticPathsBase({
     from: 'slug-paths',
+    includeChildPages: true,
     filterFn: row => checkSlugHasNoSlash(row),
     mapPageToParams: row => ({ params: { prefix: row.slug } })
   })
