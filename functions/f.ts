@@ -5,68 +5,64 @@ type PagesContext = {
 
 const ID_RE = /^[0-9a-fA-F-]{32,36}$/
 
-function pickFileUrl(value: any): string | null {
-  if (!value) return null
-  const body = value[value.type] || {}
-  const direct =
-    body.url ||
-    (body.file && body.file.url) ||
-    (body.external && body.external.url) ||
-    (value.format && value.format.display_source)
-  if (typeof direct === 'string' && /^https?:\/\//.test(direct)) return direct
-  const src = value.properties && value.properties.source
+// Notion 里的附件块有两种写法：
+//   1) attachment:<fileId>:<name>  —— 需要再换一次签名地址
+//   2) https://...                 —— 外链或旧版签名地址，直接用
+function readSource(block: any): string | null {
+  const src = block && block.properties && block.properties.source
   if (Array.isArray(src) && Array.isArray(src[0])) {
     for (const candidate of src[0]) {
-      if (typeof candidate === 'string' && /^https?:\/\//.test(candidate)) {
-        return candidate
-      }
+      if (typeof candidate === 'string' && candidate.length > 0) return candidate
     }
   }
+  const file = block && block.file
+  if (file && typeof file.url === 'string') return file.url
   return null
 }
 
-async function viaOfficialApi(id: string, token: string) {
-  const res = await fetch('https://api.notion.com/v1/blocks/' + id, {
-    headers: {
-      Authorization: 'Bearer ' + token,
-      'Notion-Version': '2022-06-28'
-    }
-  })
-  if (!res.ok) return null
-  const data: any = await res.json()
-  return pickFileUrl({ type: data.type, ...data })
-}
-
-async function viaPublicPage(pageId: string, id: string) {
-  const res = await fetch('https://www.notion.so/api/v3/loadPageChunk', {
+async function signedUrlFor(source: string, blockId: string) {
+  const res = await fetch('https://www.notion.so/api/v3/getSignedFileUrls', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      pageId,
-      limit: 100,
-      cursor: { stack: [] },
-      chunkNumber: 0,
-      verticalColumns: false
+      urls: [
+        {
+          url: source,
+          permissionRecord: { table: 'block', id: blockId },
+          type: 'file'
+        }
+      ]
     })
   })
   if (!res.ok) return null
   const data: any = await res.json()
-  const blocks = (data && data.recordMap && data.recordMap.block) || {}
-  const key =
-    blocks[id] !== undefined
-      ? id
-      : Object.keys(blocks).find(
-        k => k.replace(/-/g, '') === id.replace(/-/g, '')
-      )
-  if (!key) return null
-  const entry: any = blocks[key]
-  const value = entry && entry.value ? entry.value : entry
-  return pickFileUrl(value)
+  const list = (data && data.signedUrls) || []
+  return Array.isArray(list) && typeof list[0] === 'string' ? list[0] : null
 }
 
-function decodeFileName(raw: string, fallback: string) {
+async function resolveFileUrl(blockId: string) {
+  // 公开页面接口：按块 id 直接取块记录，不需要 page id，也不需要 token
+  const res = await fetch('https://www.notion.so/api/v3/syncRecordValues', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      requests: [{ pointer: { table: 'block', id: blockId }, version: -1 }]
+    })
+  })
+  if (!res.ok) return null
+  const data: any = await res.json()
+  const record = data && data.recordMap && data.recordMap.block && data.recordMap.block[blockId]
+  if (!record) return null
+  const value = record.value && record.value.value ? record.value.value : record.value
+  const source = readSource(value)
+  if (!source) return null
+  if (/^https?:\/\//.test(source)) return source
+  return await signedUrlFor(source, blockId)
+}
+
+function fileNameFrom(source: string, fallback: string) {
   try {
-    const base = raw.split('?')[0].split('/').filter(Boolean).pop() || ''
+    const base = source.split('?')[0].split('/').filter(Boolean).pop() || ''
     const name = decodeURIComponent(base)
     return name && /\.[a-z0-9]{2,5}$/i.test(name) ? name : fallback
   } catch (error) {
@@ -74,40 +70,21 @@ function decodeFileName(raw: string, fallback: string) {
   }
 }
 
-async function resolveFileUrl(id: string, pageId: string, env: any) {
-  const token = (env.NOTION_TOKEN || '').trim()
-  if (token) {
-    try {
-      const url = await viaOfficialApi(id, token)
-      if (url) return url
-    } catch (error) {
-      // 官方接口失败时继续走公开页面兜底
-    }
-  }
-  if (pageId && ID_RE.test(pageId)) {
-    return await viaPublicPage(pageId, id)
-  }
-  return null
-}
-
-// /f?id=<blockId>&p=<pageId>
+// /f?id=<blockId>[&download=1]
 // 用自己域名反代 Notion 附件：地址栏始终是本站域名，不会跳到 file.notion.com。
-export const onRequestGet = async ({ request, env }: PagesContext) => {
+export const onRequestGet = async ({ request }: PagesContext) => {
   const url = new URL(request.url)
   const id = (url.searchParams.get('id') || '').replace(/[^0-9a-fA-F-]/g, '')
-  const pageId = (url.searchParams.get('p') || '').replace(/[^0-9a-fA-F-]/g, '')
-
   if (!ID_RE.test(id)) {
     return new Response('bad block id', { status: 400 })
   }
 
   let fileUrl: string | null = null
   try {
-    fileUrl = await resolveFileUrl(id, pageId, env)
+    fileUrl = await resolveFileUrl(id)
   } catch (error: any) {
     return new Response('lookup failed: ' + error.message, { status: 502 })
   }
-
   if (!fileUrl) {
     return new Response('file not found', { status: 404 })
   }
@@ -118,38 +95,31 @@ export const onRequestGet = async ({ request, env }: PagesContext) => {
     headers: range ? { range } : {},
     redirect: 'follow'
   })
-
   if (!upstream.ok && upstream.status !== 206) {
     return new Response('upstream error: ' + upstream.status, { status: 502 })
   }
 
   const headers = new Headers()
-  const passthrough = [
+  for (const key of [
     'content-type',
     'content-length',
     'content-range',
     'accept-ranges',
     'etag',
     'last-modified'
-  ]
-  for (const key of passthrough) {
+  ]) {
     const value = upstream.headers.get(key)
     if (value) headers.set(key, value)
   }
 
-  const fileName = decodeFileName(fileUrl, 'file')
-  const disposition =
-    url.searchParams.get('download') === '1' ? 'attachment' : 'inline'
+  const dispatch = url.searchParams.get('download') === '1' ? 'attachment' : 'inline'
   headers.set(
     'Content-Disposition',
-    disposition + '; filename="' + fileName.replace(/"/g, '') + '"'
+    dispatch + '; filename="' + fileNameFrom(fileUrl, id + '.bin').replace(/"/g, '') + '"'
   )
   headers.set('Cache-Control', 'public, max-age=600')
 
-  return new Response(upstream.body, {
-    status: upstream.status,
-    headers
-  })
+  return new Response(upstream.body, { status: upstream.status, headers })
 }
 
 export const onRequest = () =>
