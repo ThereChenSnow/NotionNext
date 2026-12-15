@@ -12,7 +12,6 @@ function pickFileUrl(value: any): string | null {
     body.url ||
     (body.file && body.file.url) ||
     (body.external && body.external.url) ||
-    (body.pdf && body.pdf.url) ||
     (value.format && value.format.display_source)
   if (typeof direct === 'string' && /^https?:\/\//.test(direct)) return direct
   const src = value.properties && value.properties.source
@@ -26,13 +25,6 @@ function pickFileUrl(value: any): string | null {
   return null
 }
 
-function redirect(fileUrl: string) {
-  return new Response(null, {
-    status: 302,
-    headers: { Location: fileUrl, 'Cache-Control': 'no-store' }
-  })
-}
-
 async function viaOfficialApi(id: string, token: string) {
   const res = await fetch('https://api.notion.com/v1/blocks/' + id, {
     headers: {
@@ -40,9 +32,9 @@ async function viaOfficialApi(id: string, token: string) {
       'Notion-Version': '2022-06-28'
     }
   })
-  if (!res.ok) return { ok: false, status: res.status }
+  if (!res.ok) return null
   const data: any = await res.json()
-  return { ok: true, url: pickFileUrl({ type: data.type, ...data }) }
+  return pickFileUrl({ type: data.type, ...data })
 }
 
 async function viaPublicPage(pageId: string, id: string) {
@@ -63,16 +55,43 @@ async function viaPublicPage(pageId: string, id: string) {
   const key =
     blocks[id] !== undefined
       ? id
-      : Object.keys(blocks).find(k => k.replace(/-/g, '') === id.replace(/-/g, ''))
+      : Object.keys(blocks).find(
+        k => k.replace(/-/g, '') === id.replace(/-/g, '')
+      )
   if (!key) return null
   const entry: any = blocks[key]
   const value = entry && entry.value ? entry.value : entry
   return pickFileUrl(value)
 }
 
+function decodeFileName(raw: string, fallback: string) {
+  try {
+    const base = raw.split('?')[0].split('/').filter(Boolean).pop() || ''
+    const name = decodeURIComponent(base)
+    return name && /\.[a-z0-9]{2,5}$/i.test(name) ? name : fallback
+  } catch (error) {
+    return fallback
+  }
+}
+
+async function resolveFileUrl(id: string, pageId: string, env: any) {
+  const token = (env.NOTION_TOKEN || '').trim()
+  if (token) {
+    try {
+      const url = await viaOfficialApi(id, token)
+      if (url) return url
+    } catch (error) {
+      // 官方接口失败时继续走公开页面兜底
+    }
+  }
+  if (pageId && ID_RE.test(pageId)) {
+    return await viaPublicPage(pageId, id)
+  }
+  return null
+}
+
 // /f?id=<blockId>&p=<pageId>
-// 把 Notion 里 1 小时过期的签名附件地址换成自己域名下的固定入口：
-// 每次点击时重新向 Notion 取一次最新地址，再 302 跳转。
+// 用自己域名反代 Notion 附件：地址栏始终是本站域名，不会跳到 file.notion.com。
 export const onRequestGet = async ({ request, env }: PagesContext) => {
   const url = new URL(request.url)
   const id = (url.searchParams.get('id') || '').replace(/[^0-9a-fA-F-]/g, '')
@@ -82,30 +101,55 @@ export const onRequestGet = async ({ request, env }: PagesContext) => {
     return new Response('bad block id', { status: 400 })
   }
 
-  const token = (env.NOTION_TOKEN || '').trim()
-  if (token) {
-    try {
-      const result = await viaOfficialApi(id, token)
-      if (result.ok) {
-        if (result.url) return redirect(result.url)
-        return new Response('this block has no file url', { status: 404 })
-      }
-    } catch (error) {
-      // 官方接口异常时继续走公开页面兜底
-    }
+  let fileUrl: string | null = null
+  try {
+    fileUrl = await resolveFileUrl(id, pageId, env)
+  } catch (error: any) {
+    return new Response('lookup failed: ' + error.message, { status: 502 })
   }
 
-  if (pageId && ID_RE.test(pageId)) {
-    try {
-      const fileUrl = await viaPublicPage(pageId, id)
-      if (fileUrl) return redirect(fileUrl)
-      return new Response('file not found in page', { status: 404 })
-    } catch (error: any) {
-      return new Response('lookup failed: ' + error.message, { status: 502 })
-    }
+  if (!fileUrl) {
+    return new Response('file not found', { status: 404 })
   }
 
-  return new Response('lookup failed: missing page id', { status: 404 })
+  // 透传 Range，PDF 阅读器才能分段加载
+  const range = request.headers.get('range')
+  const upstream = await fetch(fileUrl, {
+    headers: range ? { range } : {},
+    redirect: 'follow'
+  })
+
+  if (!upstream.ok && upstream.status !== 206) {
+    return new Response('upstream error: ' + upstream.status, { status: 502 })
+  }
+
+  const headers = new Headers()
+  const passthrough = [
+    'content-type',
+    'content-length',
+    'content-range',
+    'accept-ranges',
+    'etag',
+    'last-modified'
+  ]
+  for (const key of passthrough) {
+    const value = upstream.headers.get(key)
+    if (value) headers.set(key, value)
+  }
+
+  const fileName = decodeFileName(fileUrl, 'file')
+  const disposition =
+    url.searchParams.get('download') === '1' ? 'attachment' : 'inline'
+  headers.set(
+    'Content-Disposition',
+    disposition + '; filename="' + fileName.replace(/"/g, '') + '"'
+  )
+  headers.set('Cache-Control', 'public, max-age=600')
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers
+  })
 }
 
 export const onRequest = () =>
