@@ -113,9 +113,10 @@ export const onRequestGet = async ({ request }: PagesContext) => {
   }
 
   const dispatch = url.searchParams.get('download') === '1' ? 'attachment' : 'inline'
+  const name = fileNameFrom(fileUrl, id + '.bin').replace(/["\r\n]/g, '')
   headers.set(
     'Content-Disposition',
-    dispatch + '; filename="' + fileNameFrom(fileUrl, id + '.bin').replace(/"/g, '') + '"'
+    dispatch + "; filename*=UTF-8''" + encodeURIComponent(name)
   )
   headers.set('Cache-Control', 'public, max-age=600')
 
