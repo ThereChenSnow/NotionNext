@@ -155,6 +155,46 @@ const NotionPage = ({ post, className }) => {
     }
   }, [post])
 
+  useEffect(() => {
+    // Notion 附件（PDF / txt / zip 等）在导出时写入的是 1 小时过期的签名地址，
+    // 过期后点开就是 403。这里把附件链接改写到本站的 /f?id=<blockId> 代理，
+    // 由 functions/f.ts 每次访问时向 Notion 换取最新地址后跳转。
+    const root = articleRef.current
+    const blocks = post?.blockMap?.block
+    if (!root || !blocks) return
+
+    const blockIdByUrl = {}
+    const addUrl = (raw, id) => {
+      if (!raw || typeof raw !== 'string' || !/^https?:\/\//.test(raw)) return
+      blockIdByUrl[raw.split('#')[0]] = id
+    }
+    Object.values(blocks).forEach(item => {
+      const v = item?.value
+      if (!v?.id) return
+      if (v.type !== 'file' && v.type !== 'pdf' && v.type !== 'video' && v.type !== 'audio') return
+      const src = v?.properties?.source
+      addUrl(v?.file?.url, v.id)
+      addUrl(v?.format?.display_source, v.id)
+      if (Array.isArray(src) && Array.isArray(src[0])) {
+        src[0].forEach(u => addUrl(u, v.id))
+      }
+    })
+    if (!Object.keys(blockIdByUrl).length) return
+
+    const rewrite = () => {
+      root.querySelectorAll('a[href], iframe[src], video[src], audio[src], source[src]').forEach(el => {
+        const attr = el.hasAttribute('href') ? 'href' : 'src'
+        const raw = el.getAttribute(attr)
+        if (!raw) return
+        const id = blockIdByUrl[raw.split('#')[0]]
+        if (id) el.setAttribute(attr, '/f?id=' + id.replace(/-/g, ''))
+      })
+    }
+    rewrite()
+    const timer = setTimeout(rewrite, 800)
+    return () => clearTimeout(timer)
+  }, [post])
+
   // const cleanBlockMap = cleanBlocksWithWarn(post?.blockMap);
   // console.log('NotionPage render with post:', post);
 
