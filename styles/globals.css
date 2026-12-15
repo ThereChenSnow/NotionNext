@@ -330,3 +330,18 @@ img {
   @keyframes l1 {
   0% {background-position: right}
 }
+
+/* 小屏（手机/平板横竖屏）代码块改为换行，避免横向滚动把内容推到左侧被裁切 */
+@media (max-width: 1023px) {
+  pre.notion-code,
+  pre.notion-code > code,
+  .notion-code > code,
+  pre[class*='language-'],
+  pre[class*='language-'] > code {
+    white-space: pre-wrap !important;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    overflow-x: hidden !important;
+    max-width: 100%;
+  }
+}
