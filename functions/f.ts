@@ -71,7 +71,8 @@ async function resolveFileUrl(rawId: string) {
 
 function fileNameFrom(source: string, fallback: string) {
   try {
-    const base = source.split('?')[0].split('/').filter(Boolean).pop() || ''
+    const pathPart = source.split('?')[0] || ''
+    const base = pathPart.split('/').filter(Boolean).pop() || ''
     const name = decodeURIComponent(base)
     return name && /\.[a-z0-9]{2,5}$/i.test(name) ? name : fallback
   } catch (error) {
