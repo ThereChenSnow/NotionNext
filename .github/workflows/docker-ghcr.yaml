@@ -5,13 +5,13 @@ name: Docker ghcr.io
 # separate terms of service, privacy policy, and support
 # documentation.
 
+# 只在打 tag 或手动触发时构建镜像：这次构建是多架构（amd64+arm64），
+# 在 GitHub 免费 runner 上要用 QEMU 模拟 arm64，跑一次通常 15 分钟以上，
+# 而且和站点部署无关（EdgeOne / Vercel 都是自己构建），没必要跟着每次 push 跑。
 on:
   push:
-    branches: [main]
-    # Publish semver tags as releases.
     tags: ["v*.*.*"]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 env:
   # Use docker.io for Docker Hub if empty
