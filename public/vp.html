@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>设备尺寸自检</title>
+<style>
+  body{font:16px/1.6 -apple-system,system-ui,"Segoe UI",sans-serif;margin:0;padding:16px;background:#111;color:#eee}
+  h1{font-size:18px;margin:0 0 12px}
+  table{border-collapse:collapse;width:100%}
+  td{padding:6px 4px;border-bottom:1px solid #333;word-break:break-all}
+  td:first-child{color:#9ad;width:46%}
+  .big{font-size:22px;font-weight:700;color:#7ee787}
+  .note{margin-top:14px;font-size:13px;color:#aaa}
+</style>
+</head>
+<body>
+<h1>设备尺寸自检</h1>
+<table id="t"></table>
+<div class="note">把这一页截图发我就行。重点看「布局宽度 / 视觉缩放 scale / 设备像素比」。</div>
+<script>
+function row(k,v){var tr=document.createElement('tr');tr.innerHTML='<td>'+k+'</td><td>'+v+'</td>';document.getElementById('t').appendChild(tr);}
+function render(){
+  document.getElementById('t').innerHTML='';
+  row('布局宽度 innerWidth', '<span class="big">'+window.innerWidth+'</span>');
+  row('布局高度 innerHeight', window.innerHeight);
+  row('可视宽度 visualViewport.width', window.visualViewport ? Math.round(window.visualViewport.width) : '-');
+  row('页面缩放 scale', window.visualViewport ? window.visualViewport.scale.toFixed(2) : '-');
+  row('设备像素比 DPR', window.devicePixelRatio);
+  row('屏幕 CSS 宽 screen.width', screen.width);
+  row('屏幕物理宽 screen.width×DPR', Math.round(screen.width*window.devicePixelRatio));
+  row('页面可滚动宽 scrollWidth', document.documentElement.scrollWidth);
+  row('横向可滚动距离', document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  row('html overflow-x', getComputedStyle(document.documentElement).overflowX);
+  row('UA', navigator.userAgent);
+}
+render();
+addEventListener('resize', render);
+setTimeout(render, 800);
+</script>
+</body>
+</html>
