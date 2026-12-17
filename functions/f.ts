@@ -40,7 +40,15 @@ async function signedUrlFor(source: string, blockId: string) {
   return Array.isArray(list) && typeof list[0] === 'string' ? list[0] : null
 }
 
-async function resolveFileUrl(blockId: string) {
+// Notion 的块 id 只认带横线的 UUID 形式，站内链接里的 id 是去掉横线的
+function toDashed(id: string) {
+  const s = id.replace(/-/g, '').toLowerCase()
+  if (s.length !== 32) return id
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`
+}
+
+async function resolveFileUrl(rawId: string) {
+  const blockId = toDashed(rawId)
   // 公开页面接口：按块 id 直接取块记录，不需要 page id，也不需要 token
   const res = await fetch('https://www.notion.so/api/v3/syncRecordValues', {
     method: 'POST',
@@ -51,7 +59,8 @@ async function resolveFileUrl(blockId: string) {
   })
   if (!res.ok) return null
   const data: any = await res.json()
-  const record = data && data.recordMap && data.recordMap.block && data.recordMap.block[blockId]
+  const blocks = (data && data.recordMap && data.recordMap.block) || {}
+  const record = blocks[blockId] || blocks[rawId] || blocks[blockId.replace(/-/g, '')]
   if (!record) return null
   const value = record.value && record.value.value ? record.value.value : record.value
   const source = readSource(value)
