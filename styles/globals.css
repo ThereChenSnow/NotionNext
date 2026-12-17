@@ -346,17 +346,13 @@ img {
   }
 }
 
-/* 平板横屏：封面装饰层比视口宽，导致整页可横向滚动、左侧被裁 */
-@media (max-width: 1279px) {
-  html,
-  body {
-    overflow-x: clip !important;
-  }
-  #post-cover-wrapper,
-  .coverdiv {
-    max-width: 100% !important;
-    overflow: hidden !important;
-  }
+/* 平板横屏：封面装饰层比视口宽，导致整页可横向滚动、左侧被裁。
+   只在元素层面裁剪，不再对 html/body 做 overflow 处理，
+   否则手机/平板竖屏会失去横向滚动、右侧内容被硬裁掉。 */
+.coverdiv,
+#post-cover-wrapper {
+  max-width: 100% !important;
+  overflow: hidden !important;
 }
 
 /* 1140~1279px（平板横屏 / 小笔记本）右侧信息卡会把正文挤出视口，先隐藏 */
