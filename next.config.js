@@ -303,6 +303,11 @@ const nextConfig = {
 
       return [
         ...langsRewrites,
+        // 附件反代：SSR 模式下页面里的 /f?id=xxx 交给 API 路由处理
+        {
+          source: '/f',
+          destination: '/api/f'
+        },
         // RSS fallback: when static file doesn't exist, route to API
         {
           source: '/rss/feed.xml',
