@@ -1,3 +1,7 @@
+// p-limit 7.x 是纯 ESM 包，Jest 默认不转译 node_modules，
+// 这里与其它用例保持一致，直接退化成同步执行。
+jest.mock('p-limit', () => () => fn => fn())
+
 jest.mock('@/lib/cache/cache_manager', () => ({
   getOrSetDataWithCache: jest.fn()
 }))
@@ -9,6 +13,11 @@ jest.mock('@/lib/db/SiteDataApi', () => ({
 jest.mock('@/lib/build/prefetch', () => ({
   getPriorityPages: jest.fn(),
   prefetchAllBlockMaps: jest.fn()
+}))
+
+// 子页面收集在静态导出时才启用，这里不测它，避免连带加载 Notion 客户端。
+jest.mock('@/lib/db/notion/getPostBlocks', () => ({
+  fetchNotionPageBlocks: jest.fn()
 }))
 
 jest.mock('@/lib/utils/buildMode', () => ({
